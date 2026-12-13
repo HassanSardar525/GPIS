@@ -59,3 +59,10 @@ The hosted evaluation reproduced a correct Lahore count attached to an education
 - [x] The expanded card fits the mobile viewport with the chart open. All four browser journeys passed. Reviewed the Attock profile at 390 and 1280 px.
 - [x] Confirmed history loads in the Health card on the older localhost API and the updated candidate.
 - [x] Local PostgreSQL release gate and full regression suite passed. [Draft PR 4](https://github.com/HassanSardar525/GPIS/pull/4) awaits hosted Render acceptance.
+
+## Analytics portfolio demo
+
+- [x] Add a read-only analytics edition and a separate Render service definition.
+- [x] Verify the analytics API and browser journeys locally. All 36 districts loaded, both browser widths passed, and the comparison opened the official literacy evidence. The full local run passed 185 tests with 25 skipped.
+- [ ] Verify the Docker image. The lightweight dependency set ran locally, but the Docker build stalled while the system drive was full.
+- [ ] Launch the separate Render service and repeat both browser checks before sharing the URL.

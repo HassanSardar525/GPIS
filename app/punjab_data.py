@@ -16,7 +16,6 @@ from app.facts import format_fact
 from app.ingest_official_data import CONFIG, ROOT, Report, extract, load_observations, parse_count, resolve_district
 
 SNAPSHOT = ROOT / 'data/curated/punjab_census.json'
-from app.punjab_services import NOTICE as LIMITATION
 
 
 def parse_percent(value):
@@ -114,11 +113,6 @@ def build_snapshot():
             health={}, accountability={}, evidence=evidence, observations=observations))
     return dict(sources={config['source_id']: {**pilot['sources'][config['source_id']], 'sha256': config['sha256']}
                          for config in configs}, districts=records)
-
-
-def unscored_record(record):
-    return {**record, 'derived': {'scores': {}, 'score_details': {}, 'facility_count': None, 'facilities_per_100k': None},
-            'data_warnings': [LIMITATION]}
 
 
 def load_snapshot(session, snapshot):

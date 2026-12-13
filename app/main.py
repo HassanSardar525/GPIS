@@ -11,9 +11,8 @@ if sys.platform == "win32":
     import asyncio
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
-from fastapi import FastAPI, Path as ApiPath, Query, Request
-from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import FastAPI, Path as ApiPath
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from langchain_groq import ChatGroq
 from langsmith import trace, tracing_context
@@ -25,30 +24,24 @@ except ImportError:
 
 from app.agent import AgentChatService
 from app.cache import CacheBackend, build_cache
-from app.schemas import CensusRankingResponse
 from app.config import ROOT, Settings
+from app.dashboard import configure_http, dashboard_router
 from app.embeddings import MiniLMEmbedder
-from app.errors import GPISException
+from app.history import HistoryRepository
 from app.llm import FailingProvider, GeminiProvider, GroqProvider, LLMProvider
 from app.observability import Observability, build_observability
 from app.repositories import GPISRepository, JsonRepository
 from app.schemas import (
     ChatRequest,
     ChatResponse,
-    DistrictDetail,
-    DistrictListResponse,
-    FacilityKind,
-    HealthCapacityTrendResponse,
     HealthResponse,
     ModelListResponse,
     ModelOption,
-    RankingResponse,
     SessionDeleteResponse,
     SessionResponse,
-    TrendResponse,
 )
 from app.session_store import InMemorySessionStore, PostgresCheckpointRuntime, PostgresSessionStore
-from app.services import ChatService, DistrictService, HybridRetriever
+from app.services import ChatService, HybridRetriever
 
 
 STATIC = ROOT / "app" / "static"
@@ -147,8 +140,6 @@ def create_app(
     repository = repository or build_repository(settings)
     observability = build_observability(settings)
     cache = build_cache(settings.redis_url)
-    district_service = DistrictService(repository)
-    from app.history import HistoryRepository
     historical = HistoryRepository(repository.name, settings.database_url)
     checkpoint_runtime = (
         PostgresCheckpointRuntime(settings.database_url)
@@ -201,37 +192,7 @@ def create_app(
     application.state.cache = cache
     application.state.session_store = session_store
 
-    @application.middleware("http")
-    async def request_context(request: Request, call_next):
-        request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
-        request.state.request_id = request_id
-        response = await call_next(request)
-        response.headers["X-Request-ID"] = request_id
-        return response
-
-    @application.exception_handler(GPISException)
-    async def gpis_error(request: Request, error: GPISException):
-        return JSONResponse(
-            status_code=error.status_code,
-            content={"error": {"code": error.code, "message": str(error), "request_id": request.state.request_id}},
-        )
-
-    @application.exception_handler(RequestValidationError)
-    async def validation_error(request: Request, error: RequestValidationError):
-        return JSONResponse(
-            status_code=422,
-            content={
-                "error": {
-                    "code": "validation_error",
-                    "message": "The request did not match the API contract.",
-                    "request_id": request.state.request_id,
-                    "details": [
-                        {key: value for key, value in item.items() if key != "ctx"}
-                        for item in error.errors()
-                    ],
-                }
-            },
-        )
+    configure_http(application)
 
     @application.get("/api/v1/health", response_model=HealthResponse)
     def health() -> HealthResponse:
@@ -281,56 +242,7 @@ def create_app(
         default_id = next(opt.id for opt in options if opt.is_default)
         return ModelListResponse(models=options, default_model=default_id)
 
-    @application.get('/api/v1/districts/{slug}/officeholders')
-    def officeholders(slug: str):
-        return historical.officeholders(slug)
-
-    @application.get('/api/v1/districts/{slug}/history')
-    def district_history(slug: str, metric: str = 'phs_hospitals_count', tenure: str | None = None):
-        return historical.history(slug, metric, tenure)
-
-    @application.get('/api/v1/evidence/{anchor_id}')
-    def evidence(anchor_id: str):
-        return historical.evidence(anchor_id)
-
-    @application.get('/api/v1/evidence-assets/{filename}')
-    def evidence_asset(filename: str):
-        return FileResponse(historical.asset(filename), media_type='image/png')
-
-    @application.get("/api/v1/districts", response_model=DistrictListResponse)
-    def districts() -> DistrictListResponse:
-        return DistrictListResponse(districts=district_service.list_districts(), metadata=repository.metadata())
-
-    @application.get("/api/v1/districts/{slug}", response_model=DistrictDetail)
-    def district(slug: str) -> DistrictDetail:
-        detail = dict(district_service.get_district(slug))
-        from app.history import citation_anchors
-        detail['evidence_anchors'] = {
-            e['category']: citation_anchors(e['source_id'], e['locator'], e.get('id', ''))
-            for e in detail['evidence']
-        }
-        return DistrictDetail.model_validate(detail)
-
-    @application.get("/api/v1/census-rankings", response_model=CensusRankingResponse)
-    def census_rankings(metric: str = Query(default="literacy_total_pct")) -> CensusRankingResponse:
-        return CensusRankingResponse.model_validate(repository.census_ranking(metric))
-
-    @application.get("/api/v1/rankings", response_model=RankingResponse)
-    def ranking(category: str = Query(default="overall")) -> RankingResponse:
-        return RankingResponse(category=category, rankings=district_service.rankings(category))
-
-    @application.get("/api/v1/districts/{slug}/trends/development-budget", response_model=TrendResponse)
-    def development_budget_trend(slug: str) -> TrendResponse:
-        return TrendResponse.model_validate(district_service.development_trend(slug))
-
-    @application.get(
-        "/api/v1/districts/{slug}/trends/health-capacity",
-        response_model=HealthCapacityTrendResponse,
-    )
-    def health_capacity_trend(slug: str, facility: FacilityKind = Query()) -> HealthCapacityTrendResponse:
-        return HealthCapacityTrendResponse.model_validate(
-            district_service.health_capacity_trend(slug, facility)
-        )
+    application.include_router(dashboard_router(repository, historical))
 
     @application.post("/api/v1/chat", response_model=ChatResponse)
     async def chat(request: ChatRequest) -> ChatResponse:

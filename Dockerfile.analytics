@@ -1,0 +1,19 @@
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /workspace
+
+COPY requirements-analytics.txt ./
+RUN pip install --no-cache-dir -r requirements-analytics.txt
+
+COPY app ./app
+COPY data/curated ./data/curated
+COPY data/evidence ./data/evidence
+
+RUN python -m app.history && python -c "import app.analytics"
+
+EXPOSE 8000
+
+CMD ["sh", "-c", "exec uvicorn app.analytics:app --host 0.0.0.0 --port \"${PORT:-8000}\""]

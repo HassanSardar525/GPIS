@@ -18,14 +18,17 @@ function saveModel(model) {
   try { window.localStorage.setItem('gpis.selectedModel', model); } catch { /* optional */ }
 }
 
-const restoredSessionId = savedSessionId();
+const chatEnabled = document.body?.dataset.edition !== 'analytics';
+if (!chatEnabled) document.querySelectorAll('.rag-only').forEach(element => element.remove());
+
+const restoredSessionId = chatEnabled ? savedSessionId() : null;
 const state = {
   district: null,
   districts: [],
   trend: null,
-  sessionId: restoredSessionId || createSessionId(),
+  sessionId: chatEnabled ? restoredSessionId || createSessionId() : null,
   sessionStarted: Boolean(restoredSessionId),
-  selectedModel: savedModel() || '',
+  selectedModel: chatEnabled ? savedModel() || '' : '',
   models: [],
   districtRequest: 0,
   rankingRequest: 0,
@@ -96,6 +99,7 @@ function renderAnswerStatus(data) {
 }
 
 function setChatControlsDisabled(disabled) {
+  if (!chatEnabled) return;
   document.querySelector('#chat-submit').disabled = disabled;
   document.querySelectorAll('.chat-prompts button').forEach(button => { button.disabled = disabled; });
   document.querySelectorAll('[data-score-category]').forEach(button => { button.disabled = disabled; });
@@ -196,6 +200,28 @@ function renderScoreQuality(detail) {
   </div>`;
 }
 
+function renderScoreBreakdown(detail) {
+  if (!detail?.components) return '';
+  const labels = {
+    literacy_total_pct: 'Total literacy (%)',
+    literacy_female_pct: 'Female literacy (%)',
+    gender_parity: 'Gender parity (100 minus literacy gap)',
+    facility_count: 'Facilities used in score',
+    facilities_per_100k: 'Facilities per 100,000 residents',
+    cohort_min: 'Lowest district rate per 100,000',
+    cohort_max: 'Highest district rate per 100,000',
+    overall_budget_utilization_pct: 'Overall budget used (%)',
+    development_budget_utilization_pct: 'Development budget used (%)',
+    education: 'Education score',
+    health: 'Health score',
+    accountability: 'Financial management score',
+  };
+  const components = Object.entries(detail.components).map(([key, value]) =>
+    `<li>${escapeHtml(labels[key] || key.replaceAll('_', ' '))}: <strong>${number(value, 2)}</strong></li>`
+  ).join('');
+  return components ? `<h4>Score inputs</h4><ul>${components}</ul>` : '';
+}
+
 function renderComparison(comparison) {
   if (!comparison || comparison.districts?.length !== 2) return '';
   const [left, right] = comparison.districts;
@@ -280,7 +306,7 @@ function profileCard(data, category, title, period, measures, note) {
       ${note ? `<p>${escapeHtml(note)}</p>` : ''}
       ${anchor ? `<button type="button" class="evidence-link" data-evidence="${escapeHtml(anchor)}">View district evidence</button>` : ''}
       ${score == null ? '' : `<details class="score-method-details"><summary>Score details</summary><p>${ranking}</p>${renderScoreQuality(detail)}
-        <button type="button" data-score-category="${category}">Ask about this score</button></details>`}
+        ${chatEnabled ? `<button type="button" data-score-category="${category}">Ask about this score</button>` : renderScoreBreakdown(detail)}</details>`}
     </details></article>`;
 }
 
@@ -351,7 +377,7 @@ function profileCards(data) {
 function renderDistrict(data) {
   const hadSelection = Boolean(state.district);
   state.district = data;
-  document.querySelector('#chat-context').textContent = 'District: ' + data.name;
+  if (chatEnabled) document.querySelector('#chat-context').textContent = 'District: ' + data.name;
   if (typeof syncWorkspaceDistrict === 'function') syncWorkspaceDistrict(data);
   if (typeof window.highlightDistrictOnMap === 'function') window.highlightDistrictOnMap(data.slug, { zoom: hadSelection });
   document.querySelector('#score-disclaimer').textContent = data.metadata.disclaimer;
@@ -374,7 +400,8 @@ function renderDistrict(data) {
   } else {
     document.querySelector('#overall-score').textContent = data.derived.scores.overall;
     document.querySelector('#overall-rank').textContent = `Rank ${data.rankings.overall.rank} of ${state.districts.filter(item => item.scores.overall != null).length}`;
-    document.querySelector('#overall-quality').innerHTML = renderScoreQuality(data.score_details.overall);
+    const detail = data.score_details.overall;
+    document.querySelector('#overall-quality').innerHTML = renderScoreQuality(detail) + (chatEnabled ? '' : renderScoreBreakdown(detail));
   }
   document.querySelector('#scorecards').innerHTML = profileCards(data);
   loadRankings().catch(showRankingError);
@@ -436,7 +463,7 @@ function renderTrendError(error) {
 async function loadDistrict(slug) {
   const requestId = ++state.districtRequest;
   window.closeProfileHistory?.();
-  if (state.district?.slug !== slug) {
+  if (chatEnabled && state.district?.slug !== slug) {
     state.chatRequest += 1;
     state.lastQuestion = null;
     state.lastDistricts = [];
@@ -497,7 +524,7 @@ async function loadRankings() {
 }
 
 async function askQuestion(question, districts = [state.district?.slug]) {
-  if (!state.district || select.value !== state.district.slug) return;
+  if (!chatEnabled || !state.district || select.value !== state.district.slug) return;
   if (location.hash.startsWith('#/compare') || location.hash === '#/overview') location.hash = '#/district/' + state.district.slug;
   const answer = document.querySelector('#chat-answer');
   const requestId = ++state.chatRequest;
@@ -570,7 +597,7 @@ async function init() {
   try {
     data = await json('/api/v1/districts', { signal: controller.signal });
   } catch (error) {
-    if (error.name === 'AbortError') throw new Error('District data took too long to load. Check the database connection and retry.');
+    if (error.name === 'AbortError') throw new Error('District data took too long to load. Please retry.');
     throw error;
   } finally {
     clearTimeout(timeout);
@@ -599,7 +626,7 @@ async function init() {
   const initialSlug = data.districts.some(item => item.slug === requestedSlug) ? requestedSlug : data.districts[0].slug;
   select.value = initialSlug;
   initWorkspaceNavigation();
-  await Promise.all([loadDistrict(initialSlug), loadModels()]);
+  await Promise.all([loadDistrict(initialSlug), chatEnabled ? loadModels() : undefined]);
 }
 
 function chooseDistrict(slug) {
@@ -639,7 +666,7 @@ districtSearch.addEventListener('keydown', event => {
     document.querySelector('#district-results').hidden = true;
   }
 });
-document.querySelector('#focus-chat').addEventListener('click', () => document.querySelector('#chat-question').focus());
+document.querySelector('#focus-chat')?.addEventListener('click', () => document.querySelector('#chat-question').focus());
 document.querySelector('#district-query').addEventListener('input', () => filterDistricts(true));
 document.querySelector('#district-query').addEventListener('keydown', event => {
   const results = document.querySelector('#district-results');
@@ -683,7 +710,7 @@ document.querySelector('#scorecards').addEventListener('click', event => {
   askQuestion(question);
 });
 
-document.querySelector('#chat-form').addEventListener('submit', async event => {
+document.querySelector('#chat-form')?.addEventListener('submit', async event => {
   event.preventDefault();
   const input = document.querySelector('#chat-question');
   const question = input.value.trim();
@@ -693,8 +720,8 @@ document.querySelector('#chat-form').addEventListener('submit', async event => {
   }
 });
 
-document.querySelector('#new-chat').addEventListener('click', () => startNewChat());
-document.querySelector('#delete-chat').addEventListener('click', deleteCurrentChat);
+document.querySelector('#new-chat')?.addEventListener('click', () => startNewChat());
+document.querySelector('#delete-chat')?.addEventListener('click', deleteCurrentChat);
 
 document.addEventListener('click', event => {
   const action = event.target.closest('[data-action]')?.dataset.action;

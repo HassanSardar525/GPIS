@@ -10,6 +10,7 @@ from app.cache import retrieval_corpus_version
 from app.errors import DistrictNotFound, InvalidCategory, TrendUnavailable
 from app.evidence_quality import EXPECTED_FACILITY_KINDS, health_capacity_change, load_health_capacity
 from app.facts import format_fact, requested_metrics
+from app.punjab_services import NOTICE as UNSCORED_NOTICE
 from app.retrieval import EvidenceRetriever
 from app.schemas import Citation, RetrievedEvidence
 from app.scoring import rankings as calculate_rankings
@@ -79,11 +80,14 @@ class JsonRepository:
         self.by_slug = {district["slug"]: district for district in self.districts}
         census_path = path.with_name("punjab_census.json")
         if census_path.is_file():
-            from app.punjab_data import unscored_record
             census = json.loads(census_path.read_text())
             self.data["sources"].update(census["sources"])
             for record in census["districts"]:
-                self.by_slug.setdefault(record["slug"], unscored_record(record))
+                self.by_slug.setdefault(record["slug"], {
+                    **record,
+                    "derived": {"scores": {}, "score_details": {}, "facility_count": None, "facilities_per_100k": None},
+                    "data_warnings": [UNSCORED_NOTICE],
+                })
         from app.punjab_services import load_services, profile, evidence
         services = load_services(path)
         if score_version == VERSION:

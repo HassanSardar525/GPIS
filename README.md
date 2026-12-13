@@ -3,8 +3,10 @@
 </p>
 
 <p align="center">
-  <strong>Citation-first RAG dashboard for district governance in Punjab, Pakistan</strong>
+  <strong>GPIS Analytics · Explore official district data from Punjab, Pakistan</strong>
 </p>
+
+This branch is the read-only GPIS demo. It includes district profiles, scores, comparisons, history and official source previews. It runs without chat, AI keys or a database. See the [analytics demo guide](docs/testing.md#analytics-demo) to run or deploy it. The rest of this README describes the original GPIS project with RAG.
 
 <p align="center">
   <a href="https://github.com/HassanSardar525/GPIS/actions/workflows/ci.yml"><img src="https://github.com/HassanSardar525/GPIS/actions/workflows/ci.yml/badge.svg" alt="CI"></a>

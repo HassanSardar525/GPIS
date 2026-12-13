@@ -30,6 +30,24 @@ python -m pytest -q tests/test_workspace_browser.py tests/test_history_browser.p
 
 Open Multan through search, compare its Census 2023 literacy with Lahore, inspect the original table, check archived representation and ask a cited follow-up. Verify both district names and their values. Repeat after switching district. A skipped browser or document case is pending release evidence.
 
+## Analytics demo
+
+The `feat/analytics-only` branch serves the read-only demo from the reviewed Punjab data and packaged source previews. It needs no database, Redis, model, or API keys. To run the same image used on Render:
+
+```powershell
+docker build -f Dockerfile.analytics -t gpis-analytics .
+docker run --rm -p 8000:8000 gpis-analytics
+```
+
+Create a separate Free Docker web service in Render using this branch, `Dockerfile.analytics`, and the health path `/api/v1/health`. The branch's `render.yaml` also defines the service for a Blueprint. Add no environment secrets. Free services can take a minute to wake after 15 minutes of inactivity.
+
+Point the analytics checks at the local image, then repeat them against the hosted URL before sharing. The browser checks capture the district profile and comparison at 390 and 1280 pixels.
+
+```powershell
+$env:GPIS_ANALYTICS_TEST_URL = "http://127.0.0.1:8000"
+python -m pytest -q tests/test_analytics.py
+```
+
 ## Release candidate
 
 Use the same PostgreSQL database for the API and the release runner. The target database must have pgvector enabled and the candidate must use punjab-v1. The legacy agent fixture uses prototype-v1; run it only against its matching seeded database.

@@ -20,7 +20,9 @@ function navigateWorkspace(loadSelection = true) {
     if (link.dataset.nav === page) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   });
-  document.title = `${page === 'district' ? 'District Profile & Ask GPIS' : page === 'compare' ? 'Compare' : page === 'about' ? 'About GPIS' : 'Explore'} · GPIS`;
+  const districtTitle = chatEnabled ? 'District Profile & Ask GPIS' : 'District Profile';
+  const editionTitle = chatEnabled ? 'GPIS' : 'GPIS Analytics';
+  document.title = `${page === 'district' ? districtTitle : page === 'compare' ? 'Compare' : page === 'about' ? 'About GPIS' : 'Explore'} · ${editionTitle}`;
   if (loadSelection && page === 'district' && parts[2] && parts[2] !== state.district?.slug) {
     if (state.districts.some(item => item.slug === parts[2])) {
       select.value = parts[2];
